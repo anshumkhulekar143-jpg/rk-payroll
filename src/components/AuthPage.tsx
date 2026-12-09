@@ -3,6 +3,16 @@ import { supabase } from '../lib/supabaseClient';
 import { ForgotPasswordModal } from './ForgotResetPassword';
 
 const SUPER_ADMIN_EMAIL = 'anshumkhulekar.24@gmail.com';
+const CLIENT_USERNAME_DOMAIN = 'rkpayroll.in';
+
+function resolveAuthIdentifier(rawInput: string, forceSuperAdmin = false): string {
+  const normalized = rawInput.trim().toLowerCase();
+  if (!normalized) return '';
+  if (forceSuperAdmin || normalized.includes('@')) {
+    return normalized;
+  }
+  return `${normalized}@${CLIENT_USERNAME_DOMAIN}`;
+}
 
 interface PortalBranding {
   id: string;
@@ -19,7 +29,7 @@ const PROVIDED_FEATURES = [
 export const AuthPage: React.FC = () => {
   const isAdminRoute = window.location.pathname.toLowerCase().startsWith('/admin');
 
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -87,8 +97,17 @@ export const AuthPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg('');
 
-    const cleanEmail = email.trim().toLowerCase();
-    if (isAdminRoute && cleanEmail !== SUPER_ADMIN_EMAIL) {
+    const resolvedAuthEmail = resolveAuthIdentifier(identifier, isAdminRoute);
+    if (!resolvedAuthEmail) {
+      setErrorMsg(
+        isAdminRoute
+          ? 'Please enter the Super Admin email address.'
+          : 'Please enter your username or login email.'
+      );
+      return;
+    }
+
+    if (isAdminRoute && resolvedAuthEmail !== SUPER_ADMIN_EMAIL) {
       setErrorMsg('Access denied. This portal is restricted to the Super Admin account.');
       return;
     }
@@ -96,7 +115,7 @@ export const AuthPage: React.FC = () => {
     setLoading(true);
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
+        email: resolvedAuthEmail,
         password,
       });
 
@@ -116,6 +135,10 @@ export const AuthPage: React.FC = () => {
       setLoading(false);
     }
   };
+
+  const trimmedIdentifier = identifier.trim();
+  const isUsernameShortcut =
+    !isAdminRoute && trimmedIdentifier.length > 0 && !trimmedIdentifier.includes('@');
 
   return (
     <div
@@ -338,7 +361,7 @@ export const AuthPage: React.FC = () => {
             <p className="text-xs text-[#6B675E]">
               {isAdminRoute
                 ? 'Sign in with your Super Admin credentials to manage all client companies.'
-                : 'Sign in with your assigned client account credentials.'}
+                : 'Sign in with your assigned username (without @) or email and password.'}
             </p>
           </div>
 
@@ -365,16 +388,26 @@ export const AuthPage: React.FC = () => {
 
           <form onSubmit={handleSignIn} className="space-y-4 text-xs">
             <div>
-              <label className="block font-semibold text-[#3D3B36] mb-1.5">Login Email</label>
+              <label className="block font-semibold text-[#3D3B36] mb-1.5">
+                {isAdminRoute ? 'Super Admin Email' : 'Username or Email'}
+              </label>
               <input
-                type="email"
+                type={isAdminRoute ? 'email' : 'text'}
                 required
-                autoComplete="email"
-                placeholder={isAdminRoute ? 'admin@company.com' : 'client@company.com'}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                autoComplete={isAdminRoute ? 'email' : 'username'}
+                placeholder={isAdminRoute ? 'admin@company.com' : 'e.g. clientname'}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
                 className="w-full rounded-xl bg-[#EFECE6] border border-[#D6D0C4] focus:bg-[#F7F5F0] focus:border-[#1C1C1B] px-3.5 py-2.5 text-[#1C1C1B] placeholder-[#8E897E] outline-none transition-colors"
               />
+              {isUsernameShortcut && (
+                <p className="mt-1 text-[11px] text-[#6B675E]">
+                  Signing in as{' '}
+                  <span className="font-medium text-[#1C1C1B]">
+                    {resolveAuthIdentifier(identifier, false)}
+                  </span>
+                </p>
+              )}
             </div>
 
             <div>
@@ -421,7 +454,7 @@ export const AuthPage: React.FC = () => {
 
       <ForgotPasswordModal
         isOpen={isForgotOpen}
-        initialEmail={email}
+        initialEmail={identifier.includes('@') ? identifier.trim() : ''}
         onClose={() => setIsForgotOpen(false)}
       />
     </div>
