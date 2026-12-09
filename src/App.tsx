@@ -2,20 +2,34 @@ import { useEffect, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabaseClient';
 import { AuthPage } from './components/AuthPage';
+import { ResetPasswordPage } from './components/ForgotResetPassword';
 import { SubscriptionGate, TenantCompany } from './components/SubscriptionGate';
 import { SuperAdminDashboard } from './components/SuperAdminDashboard';
 import { PayrollUploadDashboard } from './components/PayrollUploadDashboard';
 
 const SUPER_ADMIN_EMAIL = 'anshumkhulekar.24@gmail.com';
 
+const getNormalizedPath = () => {
+  const path = window.location.pathname.toLowerCase();
+  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+};
+
 export function App() {
+  const [pathname, setPathname] = useState<string>(() => getNormalizedPath());
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
-  const isAdminRoute = window.location.pathname.toLowerCase().startsWith('/admin');
   const [adminView, setAdminView] = useState<'TENANTS' | 'COMPANY_EDITOR'>('TENANTS');
   const [allCompanies, setAllCompanies] = useState<TenantCompany[]>([]);
   const [selectedCompany, setSelectedCompany] = useState<TenantCompany | null>(null);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setPathname(getNormalizedPath());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -25,8 +39,12 @@ export function App() {
       setAuthLoading(false);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
+      if (event === 'PASSWORD_RECOVERY') {
+        window.history.replaceState({}, '', '/reset-password');
+        setPathname('/reset-password');
+      }
     });
 
     return () => {
@@ -35,6 +53,8 @@ export function App() {
     };
   }, []);
 
+  const isResetRoute = pathname === '/reset-password';
+  const isAdminRoute = pathname.startsWith('/admin');
   const userEmail = (session?.user?.email || '').trim().toLowerCase();
   const isSuperAdmin = Boolean(session && userEmail === SUPER_ADMIN_EMAIL);
 
@@ -67,6 +87,17 @@ export function App() {
       active = false;
     };
   }, [isSuperAdmin, adminView]);
+
+  if (isResetRoute) {
+    return (
+      <ResetPasswordPage
+        onSuccessRedirect={() => {
+          window.history.replaceState({}, '', '/');
+          setPathname('/');
+        }}
+      />
+    );
+  }
 
   if (authLoading) {
     return (

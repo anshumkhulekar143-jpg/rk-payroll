@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { ForgotPasswordModal } from './ForgotResetPassword';
 
 const SUPER_ADMIN_EMAIL = 'anshumkhulekar.24@gmail.com';
 
@@ -22,6 +23,7 @@ export const AuthPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isForgotOpen, setIsForgotOpen] = useState(false);
   const [portalBrand, setPortalBrand] = useState<PortalBranding | null>(null);
   const [tilt, setTilt] = useState({ rx: 4, ry: -6 });
 
@@ -376,7 +378,16 @@ export const AuthPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block font-semibold text-[#3D3B36] mb-1.5">Password</label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="block font-semibold text-[#3D3B36]">Password</label>
+                <button
+                  type="button"
+                  onClick={() => setIsForgotOpen(true)}
+                  className="text-[11px] font-semibold text-[#5C6B4B] hover:text-[#1C1C1B] underline cursor-pointer"
+                >
+                  Forgot Password?
+                </button>
+              </div>
               <input
                 type="password"
                 required
@@ -407,6 +418,12 @@ export const AuthPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <ForgotPasswordModal
+        isOpen={isForgotOpen}
+        initialEmail={email}
+        onClose={() => setIsForgotOpen(false)}
+      />
     </div>
   );
 };
