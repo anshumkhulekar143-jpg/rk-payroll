@@ -283,6 +283,12 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
       }
   );
 
+  // Check if current Month + Year has already been approved & saved
+  const isCurrentPeriodSubmitted = useMemo(
+    () => savedRuns.some((r) => r.wage_month === wageMonth && r.wage_year === wageYear),
+    [savedRuns, wageMonth, wageYear]
+  );
+
   useEffect(() => {
     saveActivePeriodMeta(company.id, {
       workspaceSection,
@@ -474,9 +480,25 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
     );
   }, [visibleRows]);
 
+  const fullMonthName = new Date(wageYear, wageMonth - 1, 1).toLocaleString('en-IN', { month: 'long' });
+
+  const handleBlockedImportAttempt = () => {
+    setStatusMsg('');
+    setErrorMsg(
+      `Payroll for ${fullMonthName} ${wageYear} is ALREADY SUBMITTED & APPROVED. Re-importing or appending files for the same month is not allowed. Please select a different Month/Year.`
+    );
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, appendMode = false) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
+
+    // Guard: prevent re-import if this Month & Year is already approved & saved
+    if (isCurrentPeriodSubmitted) {
+      e.target.value = '';
+      handleBlockedImportAttempt();
+      return;
+    }
 
     try {
       setErrorMsg('');
@@ -520,6 +542,12 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
   };
 
   const handleClearWorkspaceData = () => {
+    if (isCurrentPeriodSubmitted) {
+      setErrorMsg(
+        `Payroll for ${fullMonthName} ${wageYear} is ALREADY SUBMITTED & APPROVED and cannot be cleared or overwritten.`
+      );
+      return;
+    }
     setSummary(null);
     setUploadedFiles([]);
     setLastDirectPayment(null);
@@ -582,7 +610,7 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
           : '';
 
       setStatusMsg(
-        `Pay Run for ${SHORT_MONTHS[wageMonth - 1]} ${wageYear} (${summary.rows.length} employees) saved.${hookNote}`
+        `Pay Run for ${fullMonthName} ${wageYear} (${summary.rows.length} employees) Approved & Saved. Same-month re-imports are now locked.${hookNote}`
       );
     } catch (err) {
       setErrorMsg(`Save failed: ${extractReadableError(err)}`);
@@ -615,7 +643,49 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
 
   const handleExportSalarySheetExcel = () => {
     const pfCode = (branding.branches.SAMBHAJI_NAGAR.pfEstablishmentCode || 'MH/AB/01575').trim();
-    const sheetRows = visibleRows.map(({ rawInput, result }, idx) => {
+    const wagePeriodText = `${fullMonthName.toUpperCase()} ${wageYear}`;
+
+    const headers = [
+      'SR. NO.',
+      'WAGE MONTH & YEAR',
+      'PF NO. OF EMPLOYEE',
+      'NAME OF EMPLOYEE',
+      'ESI NO.',
+      'UAN NO.',
+      'BANK NAME',
+      'BANK ACCOUNT NO.',
+      'IFSC CODE',
+      'NATURE OF WORK',
+      'TOTAL DAYS PAYABLE',
+      'OVER TIME HOURS',
+      'RATE: BS.+DA',
+      'RATE: HRA',
+      'RATE: EDUCATION',
+      'RATE: CONVEY.',
+      'RATE: WASHING',
+      'RATE: MEAL',
+      'PAYABLE: BS.+DA',
+      'PAYABLE: HRA',
+      'PAYABLE: EDUCATION',
+      'PAYABLE: CONVEY.',
+      'PAYABLE: WASHING',
+      'PAYABLE: MEAL',
+      'MISC: R.A.B.',
+      'MISC: OVER TIME AMOUNT',
+      'MISC: ARREARS',
+      'GROSS WAGES',
+      'ADVANCE',
+      'LWF',
+      'E.S.I',
+      'PF',
+      'PT',
+      'TOTAL DEDUCTION',
+      'NET WAGES PAYABLE',
+      'DATE OF PAYMENT',
+      'DEPT',
+    ];
+
+    const dataRows = visibleRows.map(({ rawInput, result }, idx) => {
       const pfNoFormatted = rawInput.pfMemberNumber
         ? `${pfCode}/${rawInput.pfMemberNumber}`
         : rawInput.employeeId;
@@ -627,53 +697,64 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
       const rateWash = Number((rawInput.rateWashingPerDay ?? 0).toFixed(2));
       const rateMeal = Number((rawInput.rateMealPerDay ?? 0).toFixed(2));
 
-      return {
-        'SR. NO.': idx + 1,
-        'PF NO. OF EMPLOYEE': pfNoFormatted,
-        'NAME OF EMPLOYEE': result.memberName,
-        'ESI NO.': result.esicIpNumber || '',
-        'UAN NO.': result.uan || '',
-        'BANK NAME': rawInput.bankName || '',
-        'BANK ACCOUNT NO.': rawInput.bankAccountNumber || '',
-        'IFSC CODE': (rawInput.ifscCode || '').toUpperCase(),
-        'NATURE OF WORK': rawInput.natureOfWork || 'UNSKILLED',
-        'TOTAL DAYS PAYABLE': Number((rawInput.paidDays ?? 0).toFixed(2)),
-        'OVER TIME HOURS': Number((rawInput.printedOtHours ?? rawInput.otHours ?? 0).toFixed(2)),
-        'RATE: BS.+DA': rateBsdaDa,
-        'RATE: HRA': rateHra,
-        'RATE: EDUCATION': rateEdu,
-        'RATE: CONVEY.': rateConv,
-        'RATE: WASHING': rateWash,
-        'RATE: MEAL': rateMeal,
-        'PAYABLE: BS.+DA': Math.round((rawInput.earnedBasic ?? 0) + (rawInput.earnedDa ?? 0)),
-        'PAYABLE: HRA': Math.round(rawInput.earnedHra ?? 0),
-        'PAYABLE: EDUCATION': Math.round(rawInput.earnedEducation ?? 0),
-        'PAYABLE: CONVEY.': Math.round(rawInput.earnedSpecialAllowance ?? 0),
-        'PAYABLE: WASHING': Math.round(rawInput.earnedWashing ?? 0),
-        'PAYABLE: MEAL': Math.round(rawInput.earnedBonusMeal ?? 0),
-        'MISC: R.A.B.': Math.round(rawInput.rabMiscAmount ?? 0),
-        'MISC: OVER TIME AMOUNT': Math.round(rawInput.overtimeWages ?? 0),
-        'MISC: ARREARS': Math.round(rawInput.arrearsWages ?? 0),
-        'GROSS WAGES': Math.round(result.totalEarnings),
-        ADVANCE: Math.round(rawInput.otherDeductions ?? 0),
-        LWF: Math.round(result.empLwf),
-        'E.S.I': Math.round(result.empEsic),
-        PF: Math.round(result.empPf),
-        PT: Math.round(result.pt),
-        'TOTAL DEDUCTION': Math.round(result.totalDeductions),
-        'NET WAGES PAYABLE': Math.round(result.netPayable),
-        'DATE OF PAYMENT': paymentDate,
-        DEPT: result.deptCode ?? 1,
-      };
+      return [
+        idx + 1,
+        wagePeriodText,
+        pfNoFormatted,
+        result.memberName,
+        result.esicIpNumber || '',
+        result.uan || '',
+        rawInput.bankName || '',
+        rawInput.bankAccountNumber || '',
+        (rawInput.ifscCode || '').toUpperCase(),
+        rawInput.natureOfWork || 'UNSKILLED',
+        Number((rawInput.paidDays ?? 0).toFixed(2)),
+        Number((rawInput.printedOtHours ?? rawInput.otHours ?? 0).toFixed(2)),
+        rateBsdaDa,
+        rateHra,
+        rateEdu,
+        rateConv,
+        rateWash,
+        rateMeal,
+        Math.round((rawInput.earnedBasic ?? 0) + (rawInput.earnedDa ?? 0)),
+        Math.round(rawInput.earnedHra ?? 0),
+        Math.round(rawInput.earnedEducation ?? 0),
+        Math.round(rawInput.earnedSpecialAllowance ?? 0),
+        Math.round(rawInput.earnedWashing ?? 0),
+        Math.round(rawInput.earnedBonusMeal ?? 0),
+        Math.round(rawInput.rabMiscAmount ?? 0),
+        Math.round(rawInput.overtimeWages ?? 0),
+        Math.round(rawInput.arrearsWages ?? 0),
+        Math.round(result.totalEarnings),
+        Math.round(rawInput.otherDeductions ?? 0),
+        Math.round(result.empLwf),
+        Math.round(result.empEsic),
+        Math.round(result.empPf),
+        Math.round(result.pt),
+        Math.round(result.totalDeductions),
+        Math.round(result.netPayable),
+        paymentDate,
+        result.deptCode ?? 1,
+      ];
     });
 
-    const ws = XLSX.utils.json_to_sheet(sheetRows);
+    // Include Company Name, Site, and Wage Month & Year at the top of the Excel sheet
+    const titleRows = [
+      [`COMPANY: ${branding.companyName}`],
+      [`PRINCIPAL EMPLOYER / SITE: ${siteName}`],
+      [`WAGE MONTH & YEAR: ${wagePeriodText}`, '', `DATE OF PAYMENT: ${paymentDate}`],
+      [],
+      headers,
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet([...titleRows, ...dataRows]);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Salary_Sheet');
-    XLSX.writeFile(wb, `Salary_Sheet_${activeFilter}_${wageYear}_${wageMonth}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, `${SHORT_MONTHS[wageMonth - 1]}_${wageYear}`);
+
+    const safeCompany = branding.companyName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+    XLSX.writeFile(wb, `${safeCompany}_Salary_Sheet_${fullMonthName}_${wageYear}.xlsx`);
   };
 
-  const fullMonthName = new Date(wageYear, wageMonth - 1, 1).toLocaleString('en-IN', { month: 'long' });
   const billingMonthLabel = `${SHORT_MONTHS[wageMonth - 1] ?? wageMonth}-${wageYear}`;
   const totalPayrollCost = visibleTotals.gross + visibleTotals.emprPf + visibleTotals.emprEsic;
 
@@ -794,6 +875,11 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
                 pfCeiling={pfCeiling || 25000}
                 activeSummary={summary}
                 onPushMusterToPayroll={(newSummary, label) => {
+                  if (isCurrentPeriodSubmitted) {
+                    handleBlockedImportAttempt();
+                    setWorkspaceSection('PAYROLL');
+                    return;
+                  }
                   setSummary(newSummary);
                   setUploadedFiles([label]);
                   setStatusMsg(`Generated Pay Run for ${newSummary.rows.length} employees from Muster Roll.`);
@@ -832,12 +918,20 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
                   </h1>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                      summary
+                      isCurrentPeriodSubmitted
+                        ? 'bg-[#EFE6D5] text-[#6D5224] border-[#DCCAA8]'
+                        : summary
                         ? 'bg-[#DCE2D3] text-[#3F4D31] border-[#C3CCB6]'
                         : 'bg-[#EFECE6] text-[#6B675E] border-[#D6D0C4]'
                     }`}
                   >
-                    {loadingPeriod ? 'LOADING...' : summary ? 'READY TO FILE' : 'NO DATA'}
+                    {loadingPeriod
+                      ? 'LOADING...'
+                      : isCurrentPeriodSubmitted
+                      ? 'SUBMITTED & APPROVED'
+                      : summary
+                      ? 'READY TO FILE'
+                      : 'NO DATA'}
                   </span>
                 </div>
                 <p className="text-xs text-[#6B675E] mt-1">
@@ -864,6 +958,7 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
                       setPaymentDate(pDate);
                       setDeptFilter('ALL');
                       setSearchQuery('');
+                      setErrorMsg('');
                       setSummary(loaded.summary);
                       setUploadedFiles(['Cloud History']);
                       setStatusMsg(`Loaded saved Pay Run for ${SHORT_MONTHS[m - 1]} ${y}.`);
@@ -923,38 +1018,50 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
                   Sample Template
                 </button>
 
-                <label className={`${primaryBtnClass} cursor-pointer px-4 py-2 text-xs inline-flex items-center gap-1.5`}>
-                  <span>Import Attendance (.xlsx / .dbf)</span>
-                  <input
-                    type="file"
-                    multiple
-                    accept=".xlsx,.xls,.csv,.dbf"
-                    onChange={(e) => handleFileUpload(e, false)}
-                    className="hidden"
-                  />
-                </label>
-
-                {summary && (
-                  <label className={`${secondaryBtnClass} cursor-pointer px-3 py-2 text-xs`}>
-                    + Append File
-                    <input
-                      type="file"
-                      multiple
-                      accept=".xlsx,.xls,.csv,.dbf"
-                      onChange={(e) => handleFileUpload(e, true)}
-                      className="hidden"
-                    />
-                  </label>
-                )}
-
-                {(summary || uploadedFiles.length > 0) && (
+                {isCurrentPeriodSubmitted ? (
                   <button
                     type="button"
-                    onClick={handleClearWorkspaceData}
-                    className="px-3 py-2 rounded-xl bg-[#F5E4DF] hover:bg-[#EBD3CC] text-[#8E3B28] border border-[#DFB8AE] text-xs font-semibold transition-colors cursor-pointer"
+                    onClick={handleBlockedImportAttempt}
+                    className="px-4 py-2 rounded-xl bg-[#E4DFD5] text-[#6B675E] border border-[#D6D0C4] text-xs font-semibold cursor-not-allowed"
                   >
-                    Clear Data
+                    Already Submitted ({SHORT_MONTHS[wageMonth - 1]} {wageYear})
                   </button>
+                ) : (
+                  <>
+                    <label className={`${primaryBtnClass} cursor-pointer px-4 py-2 text-xs inline-flex items-center gap-1.5`}>
+                      <span>Import Attendance (.xlsx / .dbf)</span>
+                      <input
+                        type="file"
+                        multiple
+                        accept=".xlsx,.xls,.csv,.dbf"
+                        onChange={(e) => handleFileUpload(e, false)}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {summary && (
+                      <label className={`${secondaryBtnClass} cursor-pointer px-3 py-2 text-xs`}>
+                        + Append File
+                        <input
+                          type="file"
+                          multiple
+                          accept=".xlsx,.xls,.csv,.dbf"
+                          onChange={(e) => handleFileUpload(e, true)}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+
+                    {(summary || uploadedFiles.length > 0) && (
+                      <button
+                        type="button"
+                        onClick={handleClearWorkspaceData}
+                        className="px-3 py-2 rounded-xl bg-[#F5E4DF] hover:bg-[#EBD3CC] text-[#8E3B28] border border-[#DFB8AE] text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        Clear Data
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -1169,7 +1276,11 @@ export const PayrollUploadDashboard: React.FC<{ company: TenantCompany }> = ({ c
                         disabled={savingCloud}
                         className={`${primaryBtnClass} px-3 py-1.5 text-xs cursor-pointer disabled:opacity-60`}
                       >
-                        {savingCloud ? 'Saving...' : 'Approve & Save'}
+                        {savingCloud
+                          ? 'Saving...'
+                          : isCurrentPeriodSubmitted
+                          ? 'Approved ✓'
+                          : 'Approve & Save'}
                       </button>
                       <button
                         type="button"
