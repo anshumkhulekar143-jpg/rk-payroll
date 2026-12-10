@@ -1,10 +1,10 @@
-const express = require("express");
+import express from "express";
 const router = express.Router();
 
-const auth = require("../middleware/auth");
-const checkSubscription = require("../middleware/checkSubscription");
-const roleCheck = require("../middleware/roleCheck");
-const attendanceController = require("../controllers/attendanceController");
+import auth from "../middleware/auth.js";
+import checkSubscription from "../middleware/checkSubscription.js";
+import roleCheck from "../middleware/roleCheck.js";
+import attendanceController from "../controllers/attendanceController.js";
 
 router.post(
   "/",
@@ -30,4 +30,4 @@ router.delete(
   attendanceController.deleteAttendance
 );
 
-module.exports = router;
+export default router;

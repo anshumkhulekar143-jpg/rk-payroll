@@ -6,6 +6,7 @@ import { ResetPasswordPage } from './components/ForgotResetPassword';
 import { SubscriptionGate, TenantCompany } from './components/SubscriptionGate';
 import { SuperAdminDashboard } from './components/SuperAdminDashboard';
 import { PayrollUploadDashboard } from './components/PayrollUploadDashboard';
+import { EditableTenantCompany } from './components/CompanyEditModal';
 
 const SUPER_ADMIN_EMAIL = 'anshumkhulekar.24@gmail.com';
 
@@ -80,13 +81,26 @@ export function App() {
         if (!active || !data) return;
         const list = data as TenantCompany[];
         setAllCompanies(list);
-        setSelectedCompany((prev) => prev ?? list[0] ?? null);
+        setSelectedCompany((prev) => {
+          if (!prev) return list[0] ?? null;
+          return list.find((item) => item.id === prev.id) ?? list[0] ?? null;
+        });
       });
 
     return () => {
       active = false;
     };
   }, [isSuperAdmin, adminView]);
+
+  const handleOpenCompanyDashboard = (company: TenantCompany) => {
+    setSelectedCompany(company);
+    setAdminView('COMPANY_EDITOR');
+  };
+
+  const handleCompanyUpdated = (updated: EditableTenantCompany) => {
+    setAllCompanies((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setSelectedCompany((prev) => (prev?.id === updated.id ? updated : prev));
+  };
 
   if (isResetRoute) {
     return (
@@ -136,21 +150,39 @@ export function App() {
             </button>
 
             {allCompanies.length > 0 && (
-              <select
-                value={selectedCompany?.id ?? ''}
-                onChange={(e) => {
-                  const found = allCompanies.find((c) => c.id === e.target.value) || null;
-                  setSelectedCompany(found);
-                  if (found) setAdminView('COMPANY_EDITOR');
-                }}
-                className="px-3 py-1.5 rounded-xl bg-[#272624] text-[#F7F5F0] border border-[#3B3936] outline-none cursor-pointer"
-              >
-                {allCompanies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Edit Company: {c.company_name}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center gap-2">
+                <select
+                  value={selectedCompany?.id ?? ''}
+                  onChange={(e) => {
+                    const found = allCompanies.find((c) => c.id === e.target.value) || null;
+                    setSelectedCompany(found);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-[#272624] text-[#F7F5F0] border border-[#3B3936] outline-none cursor-pointer"
+                >
+                  {allCompanies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.company_name}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedCompany) {
+                      handleOpenCompanyDashboard(selectedCompany);
+                    }
+                  }}
+                  disabled={!selectedCompany}
+                  className={`px-3 py-1.5 rounded-xl font-semibold cursor-pointer disabled:opacity-50 ${
+                    adminView === 'COMPANY_EDITOR'
+                      ? 'bg-[#DCE2D3] text-[#1C1C1B]'
+                      : 'bg-[#272624] hover:bg-[#363532] text-[#F7F5F0] border border-[#3B3936]'
+                  }`}
+                >
+                  Open Dashboard
+                </button>
+              </div>
             )}
 
             <button
@@ -168,10 +200,8 @@ export function App() {
         ) : (
           <SuperAdminDashboard
             userEmail={session.user.email}
-            onSelectCompany={(company) => {
-              setSelectedCompany(company);
-              setAdminView('COMPANY_EDITOR');
-            }}
+            onSelectCompany={handleOpenCompanyDashboard}
+            onCompanyUpdated={handleCompanyUpdated}
           />
         )}
       </div>

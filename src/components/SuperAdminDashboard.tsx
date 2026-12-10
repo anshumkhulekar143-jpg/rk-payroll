@@ -4,24 +4,38 @@ import { TenantCompany } from './SubscriptionGate';
 
 const SUPER_ADMIN_EMAIL = 'anshumkhulekar.24@gmail.com';
 
-type CompanyWithExpiry = TenantCompany & { valid_until?: string | null };
+export interface EditableTenantCompany extends TenantCompany {
+  pf_establishment_code?: string | null;
+  esic_employer_code?: string | null;
+  valid_until?: string | null;
+}
 
 interface SuperAdminDashboardProps {
   userEmail?: string | null;
   onSelectCompany?: (company: TenantCompany) => void;
+  onCompanyUpdated?: (updated: EditableTenantCompany) => void;
 }
 
-function getCompanyValidUntil(company: TenantCompany): string | null {
-  return (company as CompanyWithExpiry).valid_until ?? null;
+function getPfCode(company: EditableTenantCompany): string {
+  return company.pf_establishment_code || '';
+}
+
+function getEsicCode(company: EditableTenantCompany): string {
+  return company.esic_employer_code || '';
+}
+
+function getValidUntil(company: EditableTenantCompany): string | null {
+  return company.valid_until ?? null;
 }
 
 export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   userEmail,
   onSelectCompany,
+  onCompanyUpdated,
 }) => {
   const isSuperAdmin = (userEmail || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL;
 
-  const [companies, setCompanies] = useState<TenantCompany[]>([]);
+  const [companies, setCompanies] = useState<EditableTenantCompany[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -33,6 +47,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
   const [assignTargetId, setAssignTargetId] = useState<string | null>(null);
   const [assignEmail, setAssignEmail] = useState('');
+
+  // Edit modal state for fixing PF / ESIC / Company Name
+  const [editingCompany, setEditingCompany] = useState<EditableTenantCompany | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPfCode, setEditPfCode] = useState('');
+  const [editEsicCode, setEditEsicCode] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadCompanies = async () => {
     setLoading(true);
@@ -46,7 +67,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       if (error) {
         setErrorMsg(error.message);
       } else {
-        setCompanies((data as TenantCompany[]) || []);
+        setCompanies((data as EditableTenantCompany[]) || []);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load client companies.');
@@ -116,9 +137,85 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     }
   };
 
-  const handleExtendValidity = async (company: TenantCompany) => {
+  const openEditModal = (company: EditableTenantCompany) => {
     setErrorMsg('');
-    const currentValidUntil = getCompanyValidUntil(company);
+    setStatusMsg('');
+    setEditingCompany(company);
+    setEditName(company.company_name || '');
+    setEditPfCode(getPfCode(company));
+    setEditEsicCode(getEsicCode(company));
+  };
+
+  const closeEditModal = () => {
+    setEditingCompany(null);
+    setEditName('');
+    setEditPfCode('');
+    setEditEsicCode('');
+  };
+
+  const saveCompanyEdit = async (openAfterSave = false) => {
+    if (!editingCompany) return;
+
+    const cleanName = editName.trim();
+    if (!cleanName) {
+      setErrorMsg('Please enter a Company Name.');
+      return;
+    }
+
+    setSavingEdit(true);
+    setErrorMsg('');
+    setStatusMsg('');
+
+    const payload = {
+      company_name: cleanName,
+      pf_establishment_code: editPfCode.trim() || null,
+      esic_employer_code: editEsicCode.trim() || null,
+    };
+
+    try {
+      const { data, error } = await supabase
+        .from('companies')
+        .update(payload)
+        .eq('id', editingCompany.id)
+        .select('*')
+        .single();
+
+      if (error) {
+        setErrorMsg(error.message);
+        return;
+      }
+
+      const updatedCompany: EditableTenantCompany = {
+        ...editingCompany,
+        ...(data || {}),
+        ...payload,
+      };
+
+      setCompanies((prev) =>
+        prev.map((item) => (item.id === updatedCompany.id ? updatedCompany : item))
+      );
+      onCompanyUpdated?.(updatedCompany);
+      setStatusMsg(`Updated details for "${cleanName}".`);
+      closeEditModal();
+
+      if (openAfterSave) {
+        onSelectCompany?.(updatedCompany);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update company.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleEditFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveCompanyEdit(false);
+  };
+
+  const handleExtendValidity = async (company: EditableTenantCompany) => {
+    setErrorMsg('');
+    const currentValidUntil = getValidUntil(company);
     const baseDate = currentValidUntil ? new Date(currentValidUntil) : new Date();
     const safeBase = Number.isNaN(baseDate.getTime()) ? new Date() : baseDate;
     safeBase.setFullYear(safeBase.getFullYear() + 1);
@@ -137,7 +234,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     }
   };
 
-  const handleToggleSuspend = async (company: TenantCompany) => {
+  const handleToggleSuspend = async (company: EditableTenantCompany) => {
     setErrorMsg('');
     const nextStatus = company.subscription_status === 'suspended' ? 'active' : 'suspended';
 
@@ -278,10 +375,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                           )}
                         </td>
                         <td className="py-3.5 px-4 font-mono text-[#57534B]">
-                          {c.pf_establishment_code || '—'}
+                          {getPfCode(c) || '—'}
                         </td>
                         <td className="py-3.5 px-4 font-mono text-[#57534B]">
-                          {c.esic_employer_code || '—'}
+                          {getEsicCode(c) || '—'}
                         </td>
                         <td className="py-3.5 px-4">
                           <span
@@ -295,9 +392,25 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                           </span>
                         </td>
                         <td className="py-3.5 px-4 font-mono text-[#3D3B36]">
-                          {getCompanyValidUntil(c) || '—'}
+                          {getValidUntil(c) || '—'}
                         </td>
                         <td className="py-3.5 px-4 text-right space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(c)}
+                            className="px-3 py-1.5 rounded-xl bg-[#EFECE6] hover:bg-[#E4DFD5] text-[#1C1C1B] border border-[#D6D0C4] font-semibold cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          {onSelectCompany && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectCompany(c)}
+                              className="px-3 py-1.5 rounded-xl bg-[#1C1C1B] hover:bg-[#323230] text-[#F7F5F0] font-semibold cursor-pointer"
+                            >
+                              Open Dashboard
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -362,6 +475,96 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           <span>Built by A2 DIGITAL</span>
         </div>
       </div>
+
+      {editingCompany && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#F7F5F0] text-[#1C1C1B] border border-[#DDD8CE] p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold tracking-tight">
+                Edit Company — {editingCompany.company_name}
+              </h2>
+              <button
+                type="button"
+                onClick={closeEditModal}
+                className="text-xs font-semibold text-[#6B675E] hover:text-[#1C1C1B] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={handleEditFormSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B675E] mb-1">
+                  Company Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full rounded-xl bg-[#EFECE6] border border-[#D6D0C4] focus:bg-[#F7F5F0] focus:border-[#1C1C1B] px-3.5 py-2.5 text-[#1C1C1B] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B675E] mb-1">
+                  PF Code
+                </label>
+                <input
+                  type="text"
+                  value={editPfCode}
+                  onChange={(e) => setEditPfCode(e.target.value)}
+                  placeholder="e.g. MH/AB/12345"
+                  className="w-full rounded-xl bg-[#EFECE6] border border-[#D6D0C4] focus:bg-[#F7F5F0] focus:border-[#1C1C1B] px-3.5 py-2.5 font-mono text-[#1C1C1B] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B675E] mb-1">
+                  ESIC Code
+                </label>
+                <input
+                  type="text"
+                  value={editEsicCode}
+                  onChange={(e) => setEditEsicCode(e.target.value)}
+                  placeholder="e.g. 25000019530001001"
+                  className="w-full rounded-xl bg-[#EFECE6] border border-[#D6D0C4] focus:bg-[#F7F5F0] focus:border-[#1C1C1B] px-3.5 py-2.5 font-mono text-[#1C1C1B] outline-none"
+                />
+              </div>
+
+              <div className="pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E3DFD5]">
+                {onSelectCompany && (
+                  <button
+                    type="button"
+                    disabled={savingEdit}
+                    onClick={() => void saveCompanyEdit(true)}
+                    className="px-3 py-2 rounded-xl bg-[#DCE2D3] hover:bg-[#CDD6C1] text-[#3F4D31] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingEdit ? 'Saving...' : 'Save & Open Dashboard'}
+                  </button>
+                )}
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={closeEditModal}
+                    className="px-3 py-2 rounded-xl bg-[#EFECE6] hover:bg-[#E4DFD5] text-[#1C1C1B] border border-[#D6D0C4] font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingEdit}
+                    className="px-4 py-2 rounded-xl bg-[#1C1C1B] hover:bg-[#323230] text-[#F7F5F0] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingEdit ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
